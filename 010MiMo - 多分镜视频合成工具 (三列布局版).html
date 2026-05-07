@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MiMo - 多分镜视频合成工具 (三列布局版)</title>
+    <style>
+        /* 基础样式 */
+        body { font-family: 'Segoe UI', sans-serif; max-width: 1100px; margin: 0 auto; padding: 20px; background: #f5f5f5; color: #333; }
+        .container { background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        h1 { text-align: center; color: #ff6700; margin-bottom: 20px; }
+        
+        /* 控件样式 */
+        input[type="text"], input[type="number"], select { padding: 10px; border: 1px solid #ddd; border-radius: 4px; box-sizing: border-box; }
+        button { background-color: #ff6700; color: white; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; font-size: 14px; transition: 0.3s; }
+        button:hover { background-color: #e55c00; }
+        button:disabled { background-color: #ccc; cursor: not-allowed; }
+        .btn-secondary { background-color: #8e8e8e; }
+        .btn-small { padding: 5px 10px; font-size: 12px; margin: 2px; background-color: #1677ff; }
+        
+        /* 分镜选项卡 (Tabs) */
+        .tabs { display: flex; gap: 5px; margin-bottom: -1px; overflow-x: auto; padding-bottom: 5px; }
+        .tab {
+            padding: 8px 15px; background: #eee; border: 1px solid #ddd; border-bottom: none;
+            border-radius: 4px 4px 0 0; cursor: pointer; font-size: 12px; white-space: nowrap;
+            min-width: 60px; text-align: center;
+        }
+        .tab.active { background: #fff; border-color: #ff6700; color: #ff6700; font-weight: bold; }
+
+        /* 分镜内容区域 */
+        .scene-content { border: 1px solid #ff6700; padding: 20px; background: #fafafa; border-radius: 0 4px 4px 4px; margin-bottom: 30px; min-height: 500px; }
+        
+        /* 模型选择区域 */
+        .model-config { background: #eef2ff; padding: 10px; border-radius: 6px; margin-bottom: 15px; border: 1px solid #d1d9ff; }
+        .model-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+        .api-input { flex: 1; min-width: 200px; display: none; }
+
+        /* 预览网格：修改为 3 列 */
+        .preview-grid { 
+            display: grid; 
+            /* 这里修改为 3 列 */
+            grid-template-columns: repeat(3, 1fr); 
+            gap: 10px; 
+            margin-top: 15px;
+        }
+        .preview-item { 
+            width: 100%; aspect-ratio: 16/9; background: #ddd; object-fit: cover; border-radius: 4px; 
+            cursor: pointer; border: 2px solid transparent; transition: 0.2s; position: relative;
+        }
+        .preview-item:hover { border-color: #ff6700; }
+        /* 空白占位符样式 */
+        .placeholder-box {
+            width: 100%; aspect-ratio: 16/9; background: #eee; border: 1px dashed #ccc; border-radius: 4px;
+            display: flex; align-items: center; justify-content: center; color: #aaa; font-size: 12px; cursor: pointer; position: relative;
+        }
+        .placeholder-box:hover { border-color: #ff6700; color: #ff6700; background: #fafafa; }
+        
+        /* 图片操作栏 */
+        .img-actions {
+            position: absolute; bottom: 0; left: 0; right: 0;
+            background: rgba(0,0,0,0.6); display: flex; justify-content: space-around;
+            padding: 4px 0; opacity: 0; transition: opacity 0.3s; z-index: 10;
+        }
+        .preview-item:hover .img-actions, .placeholder-box:hover .img-actions { opacity: 1; }
+        .action-btn { color: white; font-size: 12px; cursor: pointer; background: none; border: none; padding: 2px 5px; }
+
+        /* 结果区域 */
+        .result-area { margin-top: 20px; min-height: 250px; display: flex; justify-content: center; align-items: center; background: #000; border-radius: 8px; overflow: hidden; }
+        
+        /* 编辑器模态框 */
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); z-index: 1000; justify-content: center; align-items: center; }
+        .modal-content { background: white; padding: 20px; border-radius: 10px; width: 90%; max-width: 800px; display: flex; flex-direction: column; gap: 15px; }
+        .editor-area { background: #333; display: flex; justify-content: center; align-items: center; min-height: 400px; overflow: auto; padding: 10px; }
+        canvas { background: #fff; box-shadow: 0 0 10px rgba(0,0,0,0.5); max-width: 100%; }
+
+        #hiddenCanvas { display: none; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🎥 MiMo 多分镜视频合成工具 (三列布局版)</h1>
+
+    <!-- 分镜选项卡导航 -->
+    <div class="tabs" id="sceneTabs">
+        <!-- JS 动态生成 10 个选项卡 -->
+    </div>
+
+    <!-- 当前分镜的内容区域 -->
+    <div class="scene-content" id="sceneContent">
+        
+        <!-- 模型配置栏 (每个分镜独立) -->
+        <div class="model-config">
+            <div class="model-row">
+                <label><strong>模型选择:</strong></label>
+                <select id="modelSelect" onchange="toggleApiInput()">
+                    <option value="pollinations">1. Pollinations.AI (免Key，极简)</option>
+                    <option value="modelscope">2. 魔搭 ModelScope (阿里，推荐)</option>
+                    <option value="aliyun">3. 阿里云百炼 (Wanx)</option>
+                </select>
+                
+                <input type="text" id="apiKeyInput" class="api-input" placeholder="请输入 API Key">
+                <input type="text" id="customParamInput" class="api-input" placeholder="模型参数">
+            </div>
+            <div style="font-size: 12px; color: #666; margin-top: 5px;">
+                * 提示：点击网格中的任意方块即可上传图片，或使用 AI 生成填充。
+            </div>
+        </div>
+
+        <div class="flex-row">
+            <input type="text" id="promptInput" class="flex-1" placeholder="输入当前分镜的画面描述" value="一只猫在太空漫步，赛博朋克风格" style="flex: 1; margin-right: 10px;">
+            <button onclick="generateImages()" id="btnGenImg">AI 生成当前分镜 (填满10格)</button>
+        </div>
+
+        <div class="progress-bar-container" id="progressContainer" style="display:none; margin-top: 10px;">
+            <div class="progress-bar" id="progressBar" style="height: 10px; background: #eee; border-radius: 5px; overflow: hidden;">
+                <div id="progressInner" style="height: 100%; background: #ff6700; width: 0%; transition: width 0.2s;"></div>
+            </div>
+        </div>
+        <div class="status" id="imgStatus" style="margin-top: 10px; color: #666;">当前分镜：第 1 镜 / 等待操作...</div>
+
+        <!-- 图片网格：三列布局 -->
+        <div class="preview-grid" id="imgPreviewContainer">
+            <!-- JS 动态生成 10 个格子 -->
+        </div>
+    </div>
+
+    <!-- 底部控制栏：视频合成设置 -->
+    <div class="section" style="border: 1px solid #ddd; background: #fff; margin-top: 20px;">
+        <h3>🎬 全局视频合成设置</h3>
+        <div class="flex-row" style="display: flex; gap: 15px; align-items: center; flex-wrap: wrap;">
+            <div class="flex-1">
+                <label>每分镜展示张数:</label>
+                <input type="number" id="framesPerScene" value="3" min="1" max="10" style="width: 60px;">
+            </div>
+            <div class="flex-1">
+                <label>帧率 (FPS):</label>
+                <input type="number" id="fpsInput" value="6" min="1" max="30" style="width: 60px;">
+            </div>
+            <div class="flex-1">
+                <label>分辨率:</label>
+                <select id="resolutionSelect">
+                    <option value="768x512">768x512 (推荐)</option>
+                    <option value="1280x720">1280x720 (HD)</option>
+                </select>
+            </div>
+            <button onclick="startFinalComposition()" id="btnCompose" style="background-color: #2ecc71;">合成最终视频 (10分镜)</button>
+            <button onclick="downloadVideo()" id="btnDownload" class="btn-secondary" style="display:none;">下载视频</button>
+        </div>
+        
+        <div class="status" id="videoStatus">等待合成...</div>
+        <div class="result-area" id="videoResult">
+            <span style="color: #888;">最终合成视频将显示在这里</span>
+        </div>
+    </div>
+</div>
+
+<!-- 图片编辑器模态框 -->
+<div class="modal" id="editorModal">
+    <div class="modal-content">
+        <h3>图片编辑器</h3>
+        <div class="flex-row">
+            <input type="file" id="localUpload" accept="image/*" style="display:none;">
+            <button class="btn-small" onclick="document.getElementById('localUpload').click()">📂 上传替换</button>
+            <button class="btn-small" onclick="rotateImage(-90)">↺ 左转</button>
+            <button class="btn-small" onclick="rotateImage(90)">↻ 右转</button>
+            <div style="flex-grow: 1;"></div>
+            <button class="btn-small" style="background:#4caf50" onclick="saveEdit()">✅ 保存</button>
+            <button class="btn-small" style="background:#9e9e9e" onclick="closeEditor()">❌ 取消</button>
+        </div>
+        <div class="editor-area">
+            <canvas id="editorCanvas"></canvas>
+        </div>
+    </div>
+</div>
+
+<canvas id="hiddenCanvas"></canvas>
+
+<script>
+    const TOTAL_SCENES = 10;
+    const IMAGES_PER_SCENE = 10; // 固定每分镜10张图
+    
+    // 数据结构：每个分镜包含一个长度为10的数组，元素为 Image 对象或 null
+    let scenesData = Array.from({ length: TOTAL_SCENES }, () => ({ 
+        images: new Array(IMAGES_PER_SCENE).fill(null), 
+        prompt: "", 
+        model: "pollinations", 
+        apiKey: "" 
+    }));
+
+    let currentSceneIndex = 0;
+    
+    // 编辑器相关状态
+    let currentEditIndex = -1;
+    const editorCanvas = document.getElementById('editorCanvas');
+    const editorCtx = editorCanvas.getContext('2d');
+    let editorImage = new Image();
+
+    // --- 初始化 ---
+    window.onload = function() {
+        renderTabs();
+        switchScene(0);
+    };
+
+    // --- 1. 模型 UI 切换逻辑 ---
+    function toggleApiInput() {
+        const model = document.getElementById('modelSelect').value;
+        const apiKeyInput = document.getElementById('apiKeyInput');
+        const customParamInput = document.getElementById('customParamInput');
+        
+        scenesData[currentSceneIndex].model = model;
+
+        if (model === 'pollinations') {
+            apiKeyInput.style.display = 'none';
+            customParamInput.style.display = 'none';
+        } else {
+            apiKeyInput.style.display = 'block';
+            customParamInput.style.display = 'block';
+            if (model === 'aliyun') {
+                customParamInput.placeholder = "模型名称 (默认: wanx-t2i-turbo)";
+            } else {
+                customParamInput.placeholder = "ModelScope Model ID";
+            }
+        }
+    }
+
+    // --- 2. 分镜选项卡逻辑 ---
+    function renderTabs() {
+        const container = document.getElementById('sceneTabs');
+        container.innerHTML = '';
+        for (let i = 0; i < TOTAL_SCENES; i++) {
+            const tab = document.createElement('div');
+            tab.className = `tab ${i === currentSceneIndex ? 'active' : ''}`;
+            tab.innerText = `分镜 ${i + 1}`;
+            tab.onclick = () => switchScene(i);
+            container.appendChild(tab);
+        }
+    }
+
+    function switchScene(index) {
+        currentSceneIndex = index;
+        const tabs = document.querySelectorAll('.tab');
+        tabs.forEach((t, i) => t.className = i === index ? 'tab active' : 'tab');
+
+        // 恢复当前分镜的状态
+        document.getElementById('promptInput').value = scenesData[index].prompt || "";
+        document.getElementById('modelSelect').value = scenesData[index].model || "pollinations";
+        document.getElementById('apiKeyInput').value = scenesData[index].apiKey || "";
+        
+        toggleApiInput();
+        document.getElementById('imgStatus').innerText = `当前分镜：第 ${index + 1} 镜 / 共 ${TOTAL_SCENES} 镜 (点击格子上传图片)`;
+        renderPreviewGrid();
+    }
+
+    // --- 3. 网格渲染逻辑 (固定10格，3列) ---
+    function renderPreviewGrid() {
+        const container = document.getElementById('imgPreviewContainer');
+        container.innerHTML = '';
+        const images = scenesData[currentSceneIndex].images;
+        
+        for (let i = 0; i < IMAGES_PER_SCENE; i++) {
+            const imgData = images[i];
+            if (imgData) {
+                // 有图片：显示图片
+                addPreviewItem(imgData, i);
+            } else {
+                // 无图片：显示上传占位符
+                addPlaceholderItem(i);
+            }
+        }
+    }
+
+    function addPreviewItem(img, index) {
+        const div = document.createElement('div');
+        div.style.position = 'relative';
+        
+        const imgEl = document.createElement('img');
+        imgEl.src = img.src;
+        imgEl.className = 'preview-item';
+        // 点击图片打开编辑器，如果点击的是操作按钮则不触发
+        imgEl.onclick = (e) => { if(e.target.tagName !== 'BUTTON') openEditor(index); };
+        
+        const actions = createActionButtons(index);
+        
+        div.appendChild(imgEl);
+        div.appendChild(actions);
+        document.getElementById('imgPreviewContainer').appendChild(div);
+    }
+
+    function addPlaceholderItem(index) {
+        const div = document.createElement('div');
+        div.className = 'placeholder-box';
+        div.innerText = `+ 点击上传 ${index + 1}`;
+        
+        // 点击占位格直接触发上传
+        div.onclick = () => triggerLocalUpload(index);
+        
+        const actions = createActionButtons(index, true);
+        // 占位符的操作栏稍微调整透明度，避免太突兀
+        actions.style.opacity = 0.5;
+        div.appendChild(actions);
+        
+        document.getElementById('imgPreviewContainer').appendChild(div);
+    }
+
+    function createActionButtons(index, isPlaceholder = false) {
+        const actions = document.createElement('div');
+        actions.className = 'img-actions';
+        
+        const uploadBtn = document.createElement('button');
+        uploadBtn.className = 'action-btn';
+        uploadBtn.innerText = '上传';
+        uploadBtn.onclick = (e) => { e.stopPropagation(); triggerLocalUpload(index); };
+
+        // 只有有图片时才显示下载，或者根据逻辑调整
+        if (!isPlaceholder) {
+            const downloadBtn = document.createElement('button');
+            downloadBtn.className = 'action-btn';
+            downloadBtn.innerText = '下载';
+            downloadBtn.onclick = (e) => { 
+                e.stopPropagation(); 
+                const imgData = scenesData[currentSceneIndex].images[index];
+                if(imgData) downloadSingleImage(imgData.src, index); 
+            };
+            actions.appendChild(downloadBtn);
+        }
+        
+        actions.appendChild(uploadBtn);
+        return actions;
+    }
+
+    // --- 4. AI 图片生成 (填充10格) ---
+    async function generateImages() {
+        const prompt = document.getElementById('promptInput').value.trim();
+        if (!prompt) return alert("请输入画面描述！");
+
+        // 保存当前分镜的配置
+        scenesData[currentSceneIndex].prompt = prompt;
+        scenesData[currentSceneIndex].model = document.getElementById('modelSelect').value;
+        scenesData[currentSceneIndex].apiKey = document.getElementById('apiKeyInput').value;
+
+        const model = scenesData[currentSceneIndex].model;
+        
+        const btn = document.getElementById('btnGenImg');
+        const status = document.getElementById('imgStatus');
+        const pContainer = document.getElementById('progressContainer');
+        const pBar = document.getElementById('progressInner');
+        
+        btn.disabled = true;
+        status.innerText = `分镜 ${currentSceneIndex + 1}: 正在调用 ${model} 生成 10 张图...`;
+        pContainer.style.display = 'block';
+        pBar.style.width = '0%';
+
+        try {
+            // 循环生成 10 张
+            for (let i = 0; i < IMAGES_PER_SCENE; i++) {
+                let imgUrl = "";
+                
+                // --- 模型路由逻辑 ---
+                if (model === 'pollinations') {
+                    // 每次生成使用不同的 seed 保证细微差异
+                    imgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=512&nologo=true&seed=${Date.now() + i}`;
+                } 
+                else if (model === 'modelscope') {
+                    throw new Error("暂不支持直连 ModelScope，请使用 Pollinations");
+                } 
+                else if (model === 'aliyun') {
+                    throw new Error("暂不支持直连阿里云，请使用 Pollinations");
+                }
+
+                const img = await loadImg(imgUrl);
+                // 填入对应位置
+                scenesData[currentSceneIndex].images[i] = img;
+                
+                // 实时刷新网格显示
+                renderPreviewGrid();
+                
+                pBar.style.width = `${((i + 1) / IMAGES_PER_SCENE) * 100}%`;
+                await new Promise(r => setTimeout(r, 300));
+            }
+            
+            status.innerText = `分镜 ${currentSceneIndex + 1}: 10张图片生成完成!`;
+        } catch (err) {
+            status.innerText = "生成失败: " + err.message;
+            if (model !== 'pollinations') {
+                status.innerText += " (建议先使用 Pollinations 测试)";
+            }
+        } finally {
+            btn.disabled = false;
+            pContainer.style.display = 'none';
+        }
+    }
+
+    function loadImg(src) {
+        return new Promise((resolve, reject) => {
+            const img = new Image();
+            img.crossOrigin = "Anonymous";
+            img.onload = () => resolve(img);
+            img.onerror = () => reject(new Error("图片加载失败"));
+            img.src = src;
+        });
+    }
+
+    // --- 5. 本地上传 ---
+    function triggerLocalUpload(index) {
+        const tempInput = document.createElement('input');
+        tempInput.type = 'file';
+        tempInput.accept = 'image/*';
+        tempInput.onchange = (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                const img = new Image();
+                img.onload = () => {
+                    scenesData[currentSceneIndex].images[index] = img;
+                    renderPreviewGrid();
+                };
+                img.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+        };
+        tempInput.click();
+    }
+
+    function downloadSingleImage(src, index) {
+        const a = document.createElement('a');
+        a.href = src;
+        a.download = `scene_${currentSceneIndex + 1}_frame_${index + 1}.png`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+    }
+
+    // --- 6. 图片编辑器 ---
+    function openEditor(index) {
+        currentEditIndex = index;
+        document.getElementById('editorModal').style.display = 'flex';
+        editorCanvas.width = 800;
+        editorCanvas.height = 450;
+        editorImage = scenesData[currentSceneIndex].images[index];
+        
+        if (!editorImage) return closeEditor(); // 空图不编辑
+
+        drawEditorImage();
+        
+        const uploadInput = document.getElementById('localUpload');
+        uploadInput.onchange = (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                const img = new Image();
+                img.onload = () => { editorImage = img; drawEditorImage(); };
+                img.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+            uploadInput.value = '';
+        };
+    }
+
+    function drawEditorImage() {
+        editorCtx.fillStyle = '#000';
+        editorCtx.fillRect(0, 0, editorCanvas.width, editorCanvas.height);
+        const scale = Math.min(editorCanvas.width / editorImage.width, editorCanvas.height / editorImage.height);
+        const x = (editorCanvas.width - editorImage.width * scale) / 2;
+        const y = (editorCanvas.height - editorImage.height * scale) / 2;
+        editorCtx.drawImage(editorImage, x, y, editorImage.width * scale, editorImage.height * scale);
+    }
+
+    function rotateImage(deg) {
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        if (Math.abs(deg) === 90) {
+            canvas.width = editorImage.height;
+            canvas.height = editorImage.width;
+        } else {
+            canvas.width = editorImage.width;
+            canvas.height = editorImage.height;
+        }
+        ctx.translate(canvas.width / 2, canvas.height / 2);
+        ctx.rotate(deg * Math.PI / 180);
+        ctx.drawImage(editorImage, -editorImage.width / 2, -editorImage.height / 2);
+        
+        const img = new Image();
+        img.onload = () => { editorImage = img; drawEditorImage(); };
+        img.src = canvas.toDataURL();
+    }
+
+    function saveEdit() {
+        const img = new Image();
+        img.onload = function() {
+            scenesData[currentSceneIndex].images[currentEditIndex] = img;
+            renderPreviewGrid();
+            closeEditor();
+        };
+        img.src = editorCanvas.toDataURL('image/png');
+    }
+
+    function closeEditor() {
+        document.getElementById('editorModal').style.display = 'none';
+    }
+
+    // --- 7. 最终视频合成 ---
+    async function startFinalComposition() {
+        // 检查所有分镜：只需要有图片即可，不需要填满10张
+        for (let i = 0; i < TOTAL_SCENES; i++) {
+            const hasImg = scenesData[i].images.some(img => img !== null);
+            if (!hasImg) {
+                alert(`分镜 ${i + 1} 没有图片，请先生成或上传！`);
+                return;
+            }
+        }
+
+        const fps = parseInt(document.getElementById('fpsInput').value);
+        const framesPerScene = parseInt(document.getElementById('framesPerScene').value);
+        const status = document.getElementById('videoStatus');
+        const btn = document.getElementById('btnCompose');
+        const resultArea = document.getElementById('videoResult');
+        
+        btn.disabled = true;
+        status.innerText = '正在整合分镜并录制...';
+
+        const res = document.getElementById('resolutionSelect').value.split('x');
+        const width = parseInt(res[0]);
+        const height = parseInt(res[1]);
+
+        const canvas = document.getElementById('hiddenCanvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+
+        const stream = canvas.captureStream(fps);
+        const options = { mimeType: 'video/webm;codecs=vp9' };
+        if (!MediaRecorder.isTypeSupported(options.mimeType)) {
+            options.mimeType = 'video/webm';
+        }
+        
+        const mediaRecorder = new MediaRecorder(stream, options);
+        const chunks = [];
+        
+        mediaRecorder.ondataavailable = e => chunks.push(e.data);
+        mediaRecorder.start();
+
+        const frameDuration = 1000 / fps;
+
+        for (let s = 0; s < TOTAL_SCENES; s++) {
+            // 过滤掉空图片，只取有效图片
+            const validImages = scenesData[s].images.filter(img => img !== null);
+            if (validImages.length === 0) continue;
+
+            const drawCount = Math.min(framesPerScene, validImages.length);
+            
+            for (let i = 0; i < drawCount; i++) {
+                const img = validImages[i]; // 这里取有效图片的第 i 张
+                
+                ctx.fillStyle = '#000';
+                ctx.fillRect(0, 0, width, height);
+                
+                const scale = Math.min(width / img.width, height / img.height);
+                const x = (width - img.width * scale) / 2;
+                const y = (height - img.height * scale) / 2;
+                ctx.drawImage(img, x, y, img.width * scale, img.height * scale);
+                
+                ctx.fillStyle = 'white';
+                ctx.font = '20px Arial';
+                ctx.fillText(`Scene ${s + 1}`, 20, 40);
+                
+                await new Promise(r => setTimeout(r, frameDuration));
+            }
+        }
+
+        mediaRecorder.stop();
+        await new Promise(r => mediaRecorder.onstop = r);
+
+        const blob = new Blob(chunks, { type: 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        
+        resultArea.innerHTML = `<video src="${url}" controls autoplay loop></video>`;
+        window.currentVideoUrl = url;
+        
+        status.innerText = `合成成功！共 ${TOTAL_SCENES} 个分镜。`;
+        document.getElementById('btnDownload').style.display = 'inline-block';
+        btn.disabled = false;
+    }
+
+    function downloadVideo() {
+        if (!window.currentVideoUrl) return;
+        const a = document.createElement('a');
+        a.href = window.currentVideoUrl;
+        a.download = 'multi_scene_video.webm';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+    }
+</script>
+</body>
+</html>
